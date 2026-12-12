@@ -1,0 +1,191 @@
+# Storm AI — LOCAL DEVELOPMENT ONLY — NOT PRODUCTION
+# PostgreSQL 16 (pgvector), Redis 7, MinIO S3, and FastAPI Backend
+#
+# This Compose file is intended for local development on a single machine.
+# It contains hardcoded development credentials and defaults that MUST NOT be
+# used in production. For production deployment:
+#   1. Override all environment variables with secure production values.
+#   2. Set ENVIRONMENT=production on all services.
+#   3. Replace development passwords, JWT secrets, and encryption keys.
+#   4. Add a reverse proxy with TLS termination (nginx, traefik, or cloud LB).
+#   5. Configure database backups, Redis persistence, and object storage.
+#   6. Do not commit production secrets to version control.
+#
+# The docker-compose.yml service topology remains unchanged in this batch.
+# Production infrastructure (reverse proxy, TLS, backups, monitoring) is
+# deferred to later Product Phase 2 batches.
+
+version: "3.8"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: storm-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: storm_ai
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev_root_password
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD must be configured for worker-role initialization}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d storm_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - storm-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: storm-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - storm-network
+
+  minio:
+    image: minio/minio:latest
+    container_name: storm-minio
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin_dev_only
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - storm-network
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: storm-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      ENVIRONMENT: development
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: storm_app
+      POSTGRES_PASSWORD: storm_dev_password_only
+      POSTGRES_DB: storm_ai
+      DATABASE_URL: postgresql+asyncpg://storm_app:storm_dev_password_only@postgres:5432/storm_ai
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY: minioadmin
+      S3_SECRET_KEY: minioadmin_dev_only
+      JWT_SECRET_KEY: dev_jwt_secret_must_change_in_production_32chars!
+      TOKEN_PAIR_ENCRYPTION_KEY: dev_secret_key_for_successor_tokens_must_be_32_bytes!
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - storm-network
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: storm-worker
+    restart: unless-stopped
+    command: ["celery", "-A", "app.worker.celery_app", "worker", "-l", "info", "-c", "2", "-Q", "research_jobs"]
+    environment:
+      ENVIRONMENT: development
+      WORKER_REQUIRE_JOB_CAPABILITY: "true"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${WORKER_DB_USER:-storm_worker}
+      POSTGRES_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD must be configured for the worker}
+      WORKER_DB_USER: ${WORKER_DB_USER:-storm_worker}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD must be configured for the worker}
+      POSTGRES_DB: storm_ai
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_ACCESS_KEY: minioadmin
+      S3_SECRET_KEY: minioadmin_dev_only
+      JWT_SECRET_KEY: dev_jwt_secret_must_change_in_production_32chars!
+      TOKEN_PAIR_ENCRYPTION_KEY: dev_secret_key_for_successor_tokens_must_be_32_bytes!
+      RESEARCH_WORKING_DIR: /app/runtime/jobs
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - storm-network
+
+  outbox-dispatcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: storm-outbox-dispatcher
+    restart: unless-stopped
+    command: ["python", "-m", "app.services.outbox_dispatcher"]
+    environment:
+      ENVIRONMENT: development
+      WORKER_REQUIRE_JOB_CAPABILITY: "true"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: storm_dispatcher
+      POSTGRES_PASSWORD: storm_dispatcher_dev_password_only
+      POSTGRES_DB: storm_ai
+      DATABASE_URL: postgresql+asyncpg://storm_dispatcher:storm_dispatcher_dev_password_only@postgres:5432/storm_ai
+      DISPATCHER_DATABASE_URL: postgresql+asyncpg://storm_dispatcher:storm_dispatcher_dev_password_only@postgres:5432/storm_ai
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: dev_jwt_secret_must_change_in_production_32chars!
+      TOKEN_PAIR_ENCRYPTION_KEY: dev_secret_key_for_successor_tokens_must_be_32_bytes!
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - storm-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+
+networks:
+  storm-network:
+    driver: bridge

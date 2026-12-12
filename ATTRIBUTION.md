@@ -1,0 +1,11 @@
+# Attribution and project provenance
+
+AXIOM is an AI-powered research intelligence platform. Its active research workflow is implemented by the AXIOM Native Research Engine in `app/engine/native/`; the application worker dispatches only Native execution. The owner identifies this engine as independently developed.
+
+The publication snapshot excludes the formerly retained Stanford STORM and Co-STORM `knowledge_storm/` package, its upstream examples, and its package-only Streamlit demo. Targeted source inspection found no application runtime, Docker build, or backend dependency installation path that imports or installs that package. Historical `storm` and `costorm` identifiers remain in application schemas, persisted-job presentation, and worker rejection/compatibility paths; those identifiers do not import or execute the removed package.
+
+The previous root license contained the Stanford Open Virtual Assistant Lab's 2024 MIT notice. Its complete text is preserved at [`THIRD_PARTY_LICENSES/Stanford-STORM-MIT-LICENSE.txt`](THIRD_PARTY_LICENSES/Stanford-STORM-MIT-LICENSE.txt) because the upstream package was present in the earlier snapshot. The root [`LICENSE`](LICENSE) now contains the complete Apache License 2.0 text verified against the owner-specified GitHub repository's default-branch license file (blob `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64`). Apache 2.0 is the selected license for AXIOM-owned application code. The preserved Stanford notice does not assert that every remaining source file is derived from Stanford code or that it governs the whole repository.
+
+This targeted dependency and attribution update is not a comprehensive provenance or third-party licensing review, and it does not claim that every line in the repository was independently authored.
+
+Historical upstream project reference: [Stanford STORM](https://github.com/stanford-oval/storm). This identifies the source of the removed package only; it does not imply that AXIOM's active engine is a STORM wrapper or that Stanford endorses AXIOM.

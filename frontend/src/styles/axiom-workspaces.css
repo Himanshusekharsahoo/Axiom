@@ -1,0 +1,161 @@
+/* AXIOM Research Workspaces Hub Styling */
+
+/* Background Sparkle Shimmer (6.5s) */
+@keyframes sparkleShimmer {
+  0%, 100% {
+    opacity: 0.24;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.52;
+    transform: scale(1.04);
+  }
+}
+
+.axiom-sparkle-shimmer {
+  animation: sparkleShimmer 6.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .axiom-sparkle-shimmer {
+    animation: none;
+    opacity: 0.35;
+  }
+}
+
+/* Primary CTA Button Shimmer */
+.axiom-primary-cta {
+  background: linear-gradient(135deg, #4938F5 0%, #5145FF 50%, #665BFF 100%);
+  position: relative;
+  overflow: hidden;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.axiom-primary-cta:hover {
+  filter: brightness(1.1);
+  box-shadow: 0 10px 25px -5px rgba(73, 56, 245, 0.4);
+}
+
+.axiom-primary-cta:active {
+  transform: scale(0.985);
+}
+
+.axiom-primary-cta::after {
+  content: "";
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: linear-gradient(
+    60deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  transition: transform 0.65s ease;
+}
+
+.axiom-primary-cta:hover::after {
+  transform: translateX(100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .axiom-primary-cta::after {
+    display: none;
+  }
+  .axiom-primary-cta:active {
+    transform: none;
+  }
+}
+
+/* Workspace Card Cursor Spotlight */
+.workspace-card {
+  position: relative;
+  background-color: #10121A;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 1rem;
+  overflow: hidden;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .workspace-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(102, 91, 255, 0.38);
+    box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.6), 0 0 20px -5px rgba(73, 56, 245, 0.15);
+  }
+
+  /* Electric-violet radial glow */
+  .workspace-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      280px circle at var(--mouse-x, -999px) var(--mouse-y, -999px),
+      rgba(102, 91, 255, 0.12),
+      transparent 80%
+    );
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    z-index: 1;
+  }
+
+  /* Subtle Halftone Dotted Pattern */
+  .workspace-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+    background-size: 14px 14px;
+    mask-image: radial-gradient(
+      220px circle at var(--mouse-x, -999px) var(--mouse-y, -999px),
+      black 0%,
+      transparent 75%
+    );
+    -webkit-mask-image: radial-gradient(
+      220px circle at var(--mouse-x, -999px) var(--mouse-y, -999px),
+      black 0%,
+      transparent 75%
+    );
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    z-index: 1;
+  }
+
+  .workspace-card:hover::before,
+  .workspace-card:hover::after {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-card:hover {
+    transform: none;
+  }
+}
+
+/* Modal and Dropdown Fade-In Animations */
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.axiom-modal-animate {
+  animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .axiom-modal-animate {
+    animation: none;
+  }
+}

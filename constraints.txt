@@ -1,0 +1,3 @@
+# STORM AI Environment Constraints
+# Prevents transitive dependency resolution of pyarrow>=19 which breaks on numpy==1.26.4
+pyarrow<19

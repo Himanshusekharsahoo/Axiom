@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+**/secrets/**
+**/*.pem
+**/*.key
+node_modules
+.next
+coverage
+playwright-report
+test-results
+src/tests

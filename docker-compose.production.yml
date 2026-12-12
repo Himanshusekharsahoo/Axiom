@@ -1,0 +1,331 @@
+name: axiom-production
+
+x-logging-defaults: &logging-defaults
+  driver: json-file
+  options:
+    max-size: ${CONTAINER_LOG_MAX_SIZE:-10m}
+    max-file: ${CONTAINER_LOG_MAX_FILES:-5}
+
+services:
+  caddy:
+    image: caddy:2.9.1-alpine
+    restart: unless-stopped
+    environment:
+      AXIOM_PUBLIC_DOMAIN: ${AXIOM_PUBLIC_DOMAIN:?set the public DNS name before deployment}
+    ports:
+      - "${CADDY_BIND_ADDRESS:-0.0.0.0}:80:80"
+      - "${CADDY_BIND_ADDRESS:-0.0.0.0}:443:443"
+      - "${CADDY_BIND_ADDRESS:-0.0.0.0}:443:443/udp"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [app]
+    depends_on:
+      frontend: { condition: service_healthy }
+    logging: *logging-defaults
+    mem_limit: ${CADDY_MEM_LIMIT:-256m}
+    cpus: ${CADDY_CPUS:-0.5}
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_BOOTSTRAP_USER:?set a dedicated database bootstrap role}
+      POSTGRES_PASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD:?set a unique database bootstrap password}
+      POSTGRES_DB: storm_ai
+      POSTGRES_INITDB_ARGS: --data-checksums
+    command: ["postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-100}"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging: *logging-defaults
+    mem_limit: ${POSTGRES_MEM_LIMIT:-2g}
+    cpus: ${POSTGRES_CPUS:-2.0}
+
+  redis:
+    image: redis:7.4.2-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set a unique Redis password}
+    command: ["sh", "-ec", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis_data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    logging: *logging-defaults
+    mem_limit: ${REDIS_MEM_LIMIT:-1g}
+    cpus: ${REDIS_CPUS:-1.0}
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ENVIRONMENT: production
+      APP_ENV: production
+      AXIOM_PROCESS_ROLE: api
+      DEBUG: "false"
+      DATABASE_URL: ${DATABASE_URL:?set the storm_app role connection URL}
+      REDIS_URL: ${REDIS_URL:?set the Redis application URL}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set API signing secret}
+      TOKEN_PAIR_ENCRYPTION_KEY: ${TOKEN_PAIR_ENCRYPTION_KEY:?set token encryption key}
+      DATABASE_RLS_HMAC_SECRET: ${DATABASE_RLS_HMAC_SECRET:?set the database capability secret}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set exact HTTPS origins}
+      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:?set exact HTTPS origins}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:?set exact hostnames}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-[]}
+      API_RATE_LIMIT_ENABLED: "true"
+      API_RATE_LIMIT_PER_MINUTE: ${API_RATE_LIMIT_PER_MINUTE:-120}
+      API_AUTH_RATE_LIMIT_PER_MINUTE: ${API_AUTH_RATE_LIMIT_PER_MINUTE:-10}
+      API_RESEARCH_RATE_LIMIT_PER_MINUTE: ${API_RESEARCH_RATE_LIMIT_PER_MINUTE:-5}
+      API_UPLOAD_RATE_LIMIT_PER_MINUTE: ${API_UPLOAD_RATE_LIMIT_PER_MINUTE:-10}
+      API_SSE_RATE_LIMIT_PER_MINUTE: ${API_SSE_RATE_LIMIT_PER_MINUTE:-30}
+      API_RATE_LIMIT_REDIS_TIMEOUT_SECONDS: ${API_RATE_LIMIT_REDIS_TIMEOUT_SECONDS:-1}
+      API_RATE_LIMIT_REDIS_POOL_MAX_CONNECTIONS: ${API_RATE_LIMIT_REDIS_POOL_MAX_CONNECTIONS:-20}
+      RESEARCH_MAX_EXECUTING_PER_USER: ${RESEARCH_MAX_EXECUTING_PER_USER:-1}
+      RESEARCH_MAX_QUEUED_PER_USER: ${RESEARCH_MAX_QUEUED_PER_USER:-3}
+      RESEARCH_MAX_QUEUED_GLOBAL: ${RESEARCH_MAX_QUEUED_GLOBAL:-20}
+      RESEARCH_MAX_EXECUTING_GLOBAL: ${RESEARCH_MAX_EXECUTING_GLOBAL:-2}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REDIRECT_URI: ${GOOGLE_OAUTH_REDIRECT_URI:-}
+      GOOGLE_OAUTH_ALLOWED_REDIRECT_URIS: ${GOOGLE_OAUTH_ALLOWED_REDIRECT_URIS:-[]}
+      DB_POOL_SIZE: ${API_DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${API_DB_MAX_OVERFLOW:-10}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-30}
+      DOCUMENT_STORAGE_DIR: /var/lib/axiom/documents
+      ARTIFACT_STORAGE_DIR: /var/lib/axiom/artifacts
+      RESEARCH_WORKING_DIR: /var/lib/axiom/jobs
+      STORAGE_MIN_FREE_BYTES: ${STORAGE_MIN_FREE_BYTES:-1073741824}
+      STORAGE_READINESS_TIMEOUT_SECONDS: ${STORAGE_READINESS_TIMEOUT_SECONDS:-2}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${API_WORKERS:-2}"]
+    expose: ["8000"]
+    volumes:
+      - documents_data:/var/lib/axiom/documents
+      - artifacts_data:/var/lib/axiom/artifacts
+      - jobs_data:/var/lib/axiom/jobs
+    networks: [app, data]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=5)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *logging-defaults
+    mem_limit: ${API_MEM_LIMIT:-1g}
+    cpus: ${API_CPUS:-1.0}
+    pids_limit: 256
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=512m,mode=1777"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ENVIRONMENT: production
+      APP_ENV: production
+      AXIOM_PROCESS_ROLE: worker
+      DEBUG: "false"
+      WORKER_REQUIRE_JOB_CAPABILITY: "true"
+      WORKER_ALLOW_LEGACY_WORKSPACE_AUTH: "false"
+      WORKER_DATABASE_URL: ${WORKER_DATABASE_URL:?set the storm_worker role connection URL}
+      REDIS_URL: ${REDIS_URL:?set the Redis application URL}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:?set the Celery broker URL}
+      ALLOW_REAL_PROVIDER_EXECUTION: ${ALLOW_REAL_PROVIDER_EXECUTION:-false}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      STORM_MOCK_ENGINE: "false"
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      RESEARCH_MAX_EXECUTING_PER_USER: ${RESEARCH_MAX_EXECUTING_PER_USER:-1}
+      RESEARCH_MAX_QUEUED_PER_USER: ${RESEARCH_MAX_QUEUED_PER_USER:-3}
+      RESEARCH_MAX_QUEUED_GLOBAL: ${RESEARCH_MAX_QUEUED_GLOBAL:-20}
+      RESEARCH_MAX_EXECUTING_GLOBAL: ${RESEARCH_MAX_EXECUTING_GLOBAL:-2}
+      RESEARCH_EXECUTION_ADMISSION_RETRY_SECONDS: ${RESEARCH_EXECUTION_ADMISSION_RETRY_SECONDS:-15}
+      CELERY_PREFETCH_MULTIPLIER: 1
+      CELERY_TASK_TIME_LIMIT: ${CELERY_TASK_TIME_LIMIT:-1800}
+      CELERY_TASK_SOFT_TIME_LIMIT: ${CELERY_TASK_SOFT_TIME_LIMIT:-1500}
+      WORKER_HEARTBEAT_INTERVAL_SECONDS: ${WORKER_HEARTBEAT_INTERVAL_SECONDS:-15}
+      DOCUMENT_STORAGE_DIR: /var/lib/axiom/documents
+      ARTIFACT_STORAGE_DIR: /var/lib/axiom/artifacts
+      RESEARCH_WORKING_DIR: /var/lib/axiom/jobs
+      STORAGE_MIN_FREE_BYTES: ${STORAGE_MIN_FREE_BYTES:-1073741824}
+    command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--queues=research_jobs", "--concurrency=${WORKER_CONCURRENCY:-2}", "--prefetch-multiplier=1", "--max-tasks-per-child=${WORKER_MAX_TASKS_PER_CHILD:-100}"]
+    volumes:
+      - documents_data:/var/lib/axiom/documents
+      - artifacts_data:/var/lib/axiom/artifacts
+      - jobs_data:/var/lib/axiom/jobs
+    networks: [app, data]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker.celery_app:celery_app inspect ping --timeout=5 | grep -q pong && python -m app.core.storage_readiness"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging: *logging-defaults
+    mem_limit: ${WORKER_MEM_LIMIT:-3g}
+    cpus: ${WORKER_CPUS:-2.0}
+    pids_limit: 512
+
+  dispatcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=128m,mode=1777"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ENVIRONMENT: production
+      APP_ENV: production
+      AXIOM_PROCESS_ROLE: dispatcher
+      DEBUG: "false"
+      WORKER_REQUIRE_JOB_CAPABILITY: "true"
+      WORKER_ALLOW_LEGACY_WORKSPACE_AUTH: "false"
+      DISPATCHER_DATABASE_URL: ${DISPATCHER_DATABASE_URL:?set the storm_dispatcher role connection URL}
+      REDIS_URL: ${REDIS_URL:?set the Redis application URL}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:?set the Celery broker URL}
+      OUTBOX_POLL_INTERVAL_SECONDS: ${OUTBOX_POLL_INTERVAL_SECONDS:-1}
+      OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-10}
+      OUTBOX_MAX_RETRIES: ${OUTBOX_MAX_RETRIES:-5}
+      OUTBOX_STALE_CLAIM_SECONDS: ${OUTBOX_STALE_CLAIM_SECONDS:-300}
+      DISPATCHER_HEARTBEAT_INTERVAL_SECONDS: ${DISPATCHER_HEARTBEAT_INTERVAL_SECONDS:-10}
+      DISPATCHER_HEARTBEAT_TTL_SECONDS: ${DISPATCHER_HEARTBEAT_TTL_SECONDS:-45}
+    command: ["python", "-m", "app.services.outbox_dispatcher"]
+    networks: [app, data]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.services.outbox_dispatcher", "--healthcheck"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *logging-defaults
+    mem_limit: ${DISPATCHER_MEM_LIMIT:-512m}
+    cpus: ${DISPATCHER_CPUS:-0.5}
+    pids_limit: 128
+
+  migration:
+    profiles: ["migration"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: "no"
+    environment:
+      ENVIRONMENT: production
+      APP_ENV: production
+      AXIOM_PROCESS_ROLE: migration
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?set the short-lived migration connection URL}
+    command: ["python", "-m", "alembic", "upgrade", "0043_durable_capacity_dispatch_recovery"]
+    networks: [data]
+    depends_on:
+      postgres: { condition: service_healthy }
+    logging: *logging-defaults
+
+  role-bootstrap:
+    profiles: ["bootstrap"]
+    image: pgvector/pgvector:pg17
+    restart: "no"
+    environment:
+      POSTGRES_BOOTSTRAP_USER: ${POSTGRES_BOOTSTRAP_USER:?set a dedicated database bootstrap role}
+      POSTGRES_BOOTSTRAP_PASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD:?set a unique database bootstrap password}
+      PGPASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD:?set a unique database bootstrap password}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set storm_app password}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?set storm_worker password}
+      DISPATCHER_DB_PASSWORD: ${DISPATCHER_DB_PASSWORD:?set storm_dispatcher password}
+    command: ["sh", "-ec", "exec psql -h postgres -U \"$$POSTGRES_BOOTSTRAP_USER\" -d storm_ai -v ON_ERROR_STOP=1 -f /opt/axiom/bootstrap-runtime-roles.sql"]
+    volumes:
+      - ./deploy/postgres/bootstrap-runtime-roles.sql:/opt/axiom/bootstrap-runtime-roles.sql:ro
+    networks: [data]
+    depends_on:
+      postgres: { condition: service_healthy }
+    logging: *logging-defaults
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.production
+      args:
+        BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://api:8000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set the public application URL}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:?set the public application URL}
+    restart: unless-stopped
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      NODE_ENV: production
+      BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://api:8000}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set the public application URL}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:?set the public application URL}
+      NEXT_PUBLIC_ENABLE_COSTORM_LAB: ${NEXT_PUBLIC_ENABLE_COSTORM_LAB:-false}
+    networks:
+      app:
+        ipv4_address: ${AXIOM_FRONTEND_IP:-172.30.0.10}
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *logging-defaults
+    mem_limit: ${FRONTEND_MEM_LIMIT:-1g}
+    cpus: ${FRONTEND_CPUS:-1.0}
+    pids_limit: 256
+
+networks:
+  app:
+    ipam:
+      config:
+        - subnet: ${AXIOM_APP_SUBNET:-172.30.0.0/24}
+  data:
+    internal: true
+
+volumes:
+  postgres_data:
+    external: true
+    name: ${AXIOM_POSTGRES_VOLUME:?set and pre-verify the dedicated PostgreSQL volume name}
+  redis_data:
+    external: true
+    name: ${AXIOM_REDIS_VOLUME:?set and pre-verify the dedicated Redis volume name}
+  documents_data:
+    external: true
+    name: ${AXIOM_DOCUMENTS_VOLUME:?set and pre-verify the dedicated documents volume name}
+  artifacts_data:
+    external: true
+    name: ${AXIOM_ARTIFACTS_VOLUME:?set and pre-verify the dedicated artifacts volume name}
+  jobs_data:
+    external: true
+    name: ${AXIOM_JOBS_VOLUME:?set and pre-verify the dedicated jobs volume name}
+  caddy_data:
+  caddy_config:

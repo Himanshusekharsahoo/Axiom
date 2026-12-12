@@ -1,0 +1,16 @@
+{$AXIOM_PUBLIC_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy frontend:3000 {
+		# Caddy is the only public ingress. Replace all incoming client-supplied
+		# forwarding identity with the socket peer observed by Caddy.
+		header_up -X-Forwarded-For
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+		flush_interval -1
+	}
+}

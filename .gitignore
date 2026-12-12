@@ -1,0 +1,110 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.tmp
+*.temp
+
+# Testing & Linting caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+.venv
+venv/
+env/
+ENV/
+
+# JavaScript dependencies (also covers future root-level tooling)
+node_modules/
+
+# Secrets and environment configurations
+.env
+.env.*
+*.env
+!.env.example
+!.env.sample
+secrets.toml
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.p7b
+*.p7c
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.secret
+*.secret.*
+*.credentials
+*.credentials.*
+credentials.local*
+secrets.local*
+
+# Local database files and backup archives (keep SQL source/migrations publishable)
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.dump
+*.backup
+*.bak
+*.sql.gz
+/backups/
+
+# Runtime outputs & generated directories
+DEMO_WORKING_DIR/
+*results/
+output/
+/local/
+/local_*
+/runtime/
+/pytest-of-*/
+/axiom_isolated_test_cache/
+/data-gym-cache/
+/scratch/
+tests/phase_5_5_results.json
+*.log
+*/assertion.log
+
+# One-off local source-restoration helpers and generated manifests.
+/build_manifest.py
+/classify_files.py
+/restore_files.py
+/verify_chain.py
+/verify_restoration.py
+/recovery_manifest.json
+/restoration_classification.json
+/restoration_log.json
+
+# Extra dated screenshot contains account details and is excluded.
+/docs/screenshots/Screenshot 2026-12-12 110723.png
+
+# Python and tool-generated state
+.tox/
+.nox/
+.hypothesis/
+*.py,cover
+
+# Build & packaging artifacts
+build/
+dist/
+*.egg-info/
+*.pt
+*.tsv
+gpt*.txt
